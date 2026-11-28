@@ -1,36 +1,52 @@
-// @ts-nocheck -- Division setup DOM migration is pending.
 import { WEIGHTS, WEIGHT_LABELS, WEIGHT_DESCRIPTIONS } from './constants.js';
 import { debouncedSave } from './state.js';
 
+/** @param {ParentNode} root @param {string} selector */
+function inputFor(root, selector) {
+  const input = root.querySelector(selector);
+  if (!(input instanceof HTMLInputElement)) throw new Error(`Missing input: ${selector}`);
+  return input;
+}
+
+/** @param {ParentNode} root @param {string} selector */
+function inputsFor(root, selector) {
+  return Array.from(root.querySelectorAll(selector), element => {
+    if (!(element instanceof HTMLInputElement)) throw new Error(`Expected input: ${selector}`);
+    return element;
+  });
+}
+
+/** @type {string[]} */
 let cachedFieldNames = [];
 function clearCachedFields() { cachedFieldNames = []; }
 
 function togglePenalties() {
   const body = document.getElementById('penaltyWeights');
   const header = document.querySelector('.penalty-header');
-  body.classList.toggle('open');
-  header.classList.toggle('open');
+  body?.classList.toggle('open');
+  header?.classList.toggle('open');
 }
 
 function syncWeights() {
-  for (const key in WEIGHTS) {
-    const el = document.getElementById('w_' + key);
+  for (const key of /** @type {Array<keyof typeof WEIGHTS>} */ (Object.keys(WEIGHTS))) {
+    const el = /** @type {HTMLInputElement | null} */ (document.getElementById('w_' + key));
     if (el) WEIGHTS[key] = parseInt(el.value) || 0;
   }
 }
 
 
 function resetWeights() {
-  for (const key in WEIGHTS) {
-    const el = document.getElementById('w_' + key);
-    if (el) el.value = WEIGHTS[key];
+  for (const key of /** @type {Array<keyof typeof WEIGHTS>} */ (Object.keys(WEIGHTS))) {
+    const el = /** @type {HTMLInputElement | null} */ (document.getElementById('w_' + key));
+    if (el) el.value = String(WEIGHTS[key]);
   }
   debouncedSave();
 }
 
 function buildPenaltyGrid() {
   const grid = document.getElementById('penaltyGrid');
-  for (const key in WEIGHTS) {
+  if (!grid) throw new Error('Missing penalty grid');
+  for (const key of /** @type {Array<keyof typeof WEIGHTS>} */ (Object.keys(WEIGHTS))) {
     const wrapper = document.createElement('div');
     wrapper.className = 'penalty-item';
     const label = document.createElement('label');
@@ -51,6 +67,7 @@ function buildPenaltyGrid() {
 // ─── Division Management ─────────────────────────────────────────────────────
 
 // Keys and labels for per-division weight overrides
+/** @type {{key: keyof typeof WEIGHTS, label: string}[]} */
 const DIV_WEIGHT_KEYS = [
   { key: 'weekendDoubleHeaders', label: 'Weekend Back-to-Back' },
   { key: 'weekendSitouts',       label: 'Weekend Sit-outs' },
@@ -60,18 +77,21 @@ const DIV_WEIGHT_KEYS = [
   { key: 'shortGapPenalty',      label: 'Short Gap Penalty' },
 ];
 
+/** @param {HTMLElement} btn */
 function toggleDivWeights(btn) {
   const tr = btn.closest('tr');
-  const weightsTr = tr.nextElementSibling;
+  const weightsTr = tr?.nextElementSibling;
   if (weightsTr && weightsTr.classList.contains('div-weights-row')) {
     weightsTr.classList.toggle('hidden');
     btn.classList.toggle('active');
   }
 }
 
+/** @param {string} [name] @param {string | number} [numTeams] @param {string | number} [gamesPerTeam] @param {boolean} [leagueSplit] @param {number[]} [excludedDays] */
 function addDivisionRow(name, numTeams, gamesPerTeam, leagueSplit, excludedDays) {
   excludedDays = excludedDays || [];
   const tbody = document.querySelector('#divisionTable tbody');
+  if (!tbody) throw new Error('Missing division table');
   const tr = document.createElement('tr');
 
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -98,9 +118,9 @@ function addDivisionRow(name, numTeams, gamesPerTeam, leagueSplit, excludedDays)
       <button class="btn-remove" onclick="removeDivisionRow(this)" title="Remove division">&times;</button>
     </td>
   `;
-  tr.querySelector('.div-name').value = name ?? '';
-  tr.querySelector('.div-teams').value = numTeams ?? '';
-  tr.querySelector('.div-games').value = gamesPerTeam ?? '';
+  inputFor(tr, '.div-name').value = String(name ?? '');
+  inputFor(tr, '.div-teams').value = String(numTeams ?? '');
+  inputFor(tr, '.div-games').value = String(gamesPerTeam ?? '');
 
   // Build the weights override row (hidden by default)
   const weightsTr = document.createElement('tr');
@@ -137,20 +157,25 @@ function addDivisionRow(name, numTeams, gamesPerTeam, leagueSplit, excludedDays)
   populateFieldCheckboxes(tr);
 }
 
+/** @param {HTMLElement} btn */
 function removeDivisionRow(btn) {
   const tbody = document.querySelector('#divisionTable tbody');
+  if (!tbody) throw new Error('Missing division table');
   // Count only main rows (not weights rows) to prevent removing last division
   const mainRows = tbody.querySelectorAll('tr:not(.div-weights-row)');
   if (mainRows.length <= 1) return;
   const tr = btn.closest('tr');
+  if (!tr) return;
   const weightsTr = tr.nextElementSibling;
   if (weightsTr && weightsTr.classList.contains('div-weights-row')) weightsTr.remove();
   tr.remove();
   debouncedSave();
 }
 
+/** @param {Element} tr */
 function populateFieldCheckboxes(tr) {
   const container = tr.querySelector('.div-fields');
+  if (!container) throw new Error('Missing division fields');
   if (cachedFieldNames.length === 0) {
     container.innerHTML = '<span class="field-hint">Add field availability above</span>';
     return;
@@ -168,7 +193,7 @@ function populateFieldCheckboxes(tr) {
 }
 
 function updateFieldChoices() {
-  const tsvText = document.getElementById('tsvInput').value;
+  const tsvText = (/** @type {HTMLTextAreaElement} */ (document.getElementById('tsvInput'))).value;
   const firstLine = tsvText.split(/\r?\n/)[0] || '';
   const cols = firstLine.split('\t');
   const fields = cols.slice(1).map(s => s.trim()).filter(Boolean);
@@ -181,10 +206,11 @@ function updateFieldChoices() {
   for (const tr of rows) {
     // Preserve checked state for fields that still exist
     const prev = new Map();
-    for (const cb of tr.querySelectorAll('.div-fields input[type="checkbox"]')) {
+    for (const cb of inputsFor(tr, '.div-fields input[type="checkbox"]')) {
       prev.set(cb.value, cb.checked);
     }
     const container = tr.querySelector('.div-fields');
+    if (!container) throw new Error('Missing division fields');
     if (fields.length === 0) {
       container.innerHTML = '<span class="field-hint">Add field availability above</span>';
       continue;
@@ -195,7 +221,7 @@ function updateFieldChoices() {
       lbl.classList.add('field-cb');
       const cb = document.createElement('input');
       cb.type = 'checkbox';
-      cb.checked = prev.has(field) ? prev.get(field) : true;
+      cb.checked = prev.get(field) ?? true;
       cb.value = field;
       lbl.append(cb, ' ' + field);
       container.appendChild(lbl);
@@ -203,12 +229,14 @@ function updateFieldChoices() {
   }
 }
 
+/** @param {Element} tr */
 function readDivWeightOverrides(tr) {
+  /** @type {Partial<Record<keyof typeof WEIGHTS, number>>} */
   const overrides = {};
   const weightsTr = tr && tr.nextElementSibling;
   if (!weightsTr || !weightsTr.classList.contains('div-weights-row')) return overrides;
   for (const { key } of DIV_WEIGHT_KEYS) {
-    const input = weightsTr.querySelector(`[data-weight="${key}"]`);
+    const input = /** @type {HTMLInputElement | null} */ (weightsTr.querySelector(`[data-weight="${key}"]`));
     if (input && input.value !== '') {
       const v = parseFloat(input.value);
       if (!isNaN(v)) overrides[key] = v;
@@ -223,16 +251,16 @@ function readDivisions() {
   const divs = [];
   for (let i = 0; i < rows.length; i++) {
     const tr = rows[i];
-    const name = tr.querySelector('.div-name').value.trim();
-    const numTeams = parseInt(tr.querySelector('.div-teams').value);
-    const gamesPerTeam = parseInt(tr.querySelector('.div-games').value);
-    const leagueSplit = tr.querySelector('.div-league').checked;
+    const name = (inputFor(tr, '.div-name')).value.trim();
+    const numTeams = parseInt((inputFor(tr, '.div-teams')).value);
+    const gamesPerTeam = parseInt((inputFor(tr, '.div-games')).value);
+    const leagueSplit = (inputFor(tr, '.div-league')).checked;
     const fields = [];
-    for (const cb of tr.querySelectorAll('.div-fields input[type="checkbox"]')) {
+    for (const cb of inputsFor(tr, '.div-fields input[type="checkbox"]')) {
       if (cb.checked) fields.push(cb.value);
     }
     const excludedDays = [];
-    for (const cb of tr.querySelectorAll('.div-excluded-days input[type="checkbox"]')) {
+    for (const cb of inputsFor(tr, '.div-excluded-days input[type="checkbox"]')) {
       if (cb.checked) excludedDays.push(parseInt(cb.value));
     }
 
